@@ -57,6 +57,7 @@ QUOTE_SCALE = 10 ** 6               # 10 ** quote_scale
 # --- bot state, carried from one batch to the next ---------------------------
 _ema = None                         # EMA(15) of closes, seeded at the first close
 _bars_seen = 0
+_last_bar_t = None                  # timestamp of the last bar actually processed
 _trade_seqs = []                    # seqs of the batches this bot sent orders on
 _last_buy_seq = -10 ** 9
 _last_sell_seq = -10 ** 9
@@ -74,11 +75,18 @@ def _qty_for_value(value_quote_units, close):
 
 def on_batch(state, batch):
     """Decide this bar's orders: at most one $100 slice, buy or sell."""
-    global _ema, _bars_seen, _last_buy_seq, _last_sell_seq
+    global _ema, _bars_seen, _last_bar_t, _last_buy_seq, _last_sell_seq
 
     bar = state.latest.get(SYMBOL)
     if bar is None:
         return []
+    # A batch that carries no new bar for this symbol still leaves the
+    # previous bar in state.latest; counting it again would double-push
+    # the same close into the EMA and could double-order on one bar.
+    bar_t = int(bar["t"])
+    if bar_t == _last_bar_t:
+        return []
+    _last_bar_t = bar_t
     close = int(bar["c"])
     if _ema is None:
         _ema = float(close)
